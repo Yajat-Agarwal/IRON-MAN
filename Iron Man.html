@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tony Stark Lab — Live HUD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#05060a;
+      --hud:#00f5ff;
+      --hud-dim:#0bbfc7;
+      --hud-2:#ff2bd1;
+      --hud-3:#7cff01;
+      --text:#c9f6ff;
+      --warn:#ff9b00;
+      --danger:#ff3b3b;
+      --ok:#20ff9d;
+      --glass:rgba(0,255,255,.08);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:radial-gradient(1200px 800px at 30% -10%, #0b2130 0%, transparent 60%),
+               radial-gradient(1000px 700px at 120% 20%, #1a0b24 0%, transparent 55%),
+               var(--bg);
+      overflow:hidden;
+      color:var(--text);
+      font-family:'Rajdhani',system-ui,Segoe UI,Roboto,Ubuntu,Arial;
+    }
+    /* Grid glow */
+    .grid::before{
+      content:""; position:fixed; inset:-200vmax; pointer-events:none; z-index:0;
+      background-image: linear-gradient(var(--hud) 1px, transparent 1px), linear-gradient(90deg, var(--hud) 1px, transparent 1px);
+      background-size: 80px 80px, 80px 80px; opacity:.06;
+      transform: perspective(900px) rotateX(70deg) translateY(20vh);
+      filter: drop-shadow(0 0 10px var(--hud));
+    }
+    header{
+      position:fixed; inset:0 0 auto 0; height:64px; display:flex; align-items:center; gap:16px; padding:0 20px; z-index:50;
+      backdrop-filter: blur(6px); background:linear-gradient(180deg, rgba(0,0,0,.6), rgba(0,0,0,.1)); border-bottom:1px solid rgba(0,255,255,.12);
+      text-shadow:0 0 8px rgba(0,255,255,.4);
+    }
+    .logo{display:flex; align-items:center; gap:10px; font-family:'Orbitron'; letter-spacing:2px}
+    .arc{width:28px; aspect-ratio:1; border-radius:50%; position:relative; box-shadow:0 0 22px 6px rgba(0,255,255,.35) inset, 0 0 20px 6px rgba(0,255,255,.35);
+      background: radial-gradient(circle at 50% 50%, #0ff 0%, rgba(0,255,255,.2) 40%, transparent 60%)}
+    .arc::after{content:""; position:absolute; inset:2px; border-radius:50%; border:2px dashed var(--hud); animation:spin 6s linear infinite; opacity:.9}
+    @keyframes spin{to{transform:rotate(1turn)}}
+
+    .actions{margin-left:auto; display:flex; gap:12px}
+    .btn{
+      border:1px solid rgba(0,255,255,.25); color:var(--text); background:linear-gradient(180deg, rgba(0,255,255,.06), rgba(0,255,255,.02));
+      padding:8px 12px; border-radius:14px; font-weight:700; letter-spacing:.5px; cursor:pointer; transition:.2s; font-family:'Rajdhani';
+    }
+    .btn:hover{transform:translateY(-1px); box-shadow:0 0 18px rgba(0,255,255,.25)}
+
+    main{position:fixed; inset:64px 0 0 0; display:grid; grid-template-columns:360px 1fr 420px; gap:16px; padding:16px; z-index:1}
+
+    /* Left: Suit bay */
+    .panel{background:linear-gradient(180deg, rgba(0,255,255,.05), rgba(0,0,0,.4)); border:1px solid rgba(0,255,255,.18); border-radius:16px; backdrop-filter: blur(8px); position:relative; overflow:hidden}
+    .panel h3{margin:0; padding:12px 14px; border-bottom:1px solid rgba(0,255,255,.15); font-family:'Orbitron'; letter-spacing:1px}
+    .suit-bay{display:flex; flex-direction:column}
+    .capsules{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; padding:12px}
+    .capsule{height:180px; border:1px solid rgba(0,255,255,.2); border-radius:14px; position:relative; padding:10px; cursor:pointer; transition:.2s;
+             background:linear-gradient(180deg, rgba(0,255,255,.05), rgba(0,0,0,.5));}
+    .capsule:hover{transform:translateY(-3px); box-shadow:0 8px 28px rgba(0,255,255,.15)}
+    .capsule .name{position:absolute; left:10px; top:8px; font-weight:700}
+    .capsule .status{position:absolute; right:10px; top:8px; font-size:12px; opacity:.8}
+    .capsule .led{width:10px; aspect-ratio:1; border-radius:50%; display:inline-block; margin-right:6px; box-shadow:0 0 10px currentColor}
+    .suit-silhouette{position:absolute; inset:auto 0 0 0; height:70%; filter:drop-shadow(0 0 12px rgba(0,255,255,.3)); opacity:.9}
+    .suit-silhouette svg{width:100%; height:100%}
+
+    /* Center: Holograms */
+    .holo-stage{position:relative; overflow:visible}
+    .floating{
+      position:absolute; width:320px; height:200px; border:1px solid rgba(0,255,255,.25); border-radius:14px; background:radial-gradient(400px 200px at 50% 0%, rgba(0,255,255,.12), rgba(0,0,0,.3));
+      box-shadow:0 0 22px rgba(0,255,255,.18); backdrop-filter: blur(6px); cursor:grab; padding:10px; user-select:none;
+      transform:perspective(900px) rotateX(8deg);
+      animation:float 6s ease-in-out infinite alternate;
+    }
+    @keyframes float{from{transform:translateY(-6px) perspective(900px) rotateX(8deg)} to{transform:translateY(6px) perspective(900px) rotateX(8deg)}}
+    .floating header{position:relative; inset:auto; height:auto; background:transparent; border:0; padding:0; margin-bottom:8px}
+    .floating h4{margin:0; font-family:'Orbitron'; letter-spacing:.5px}
+    .scan{position:absolute; left:0; right:0; height:3px; background:linear-gradient(90deg, transparent, var(--hud), transparent); box-shadow:0 0 12px var(--hud); animation:scan 2.6s linear infinite}
+    @keyframes scan{0%{top:8%} 100%{top:88%}}
+    .term{font-family:monospace; font-size:12.5px; line-height:1.35; white-space:pre-wrap; height:145px; overflow:auto; border:1px dashed rgba(0,255,255,.18); padding:8px; border-radius:8px}
+
+    .chart{width:100%; height:120px}
+
+    /* Right: Table */
+    .right{display:flex; flex-direction:column}
+    .filters{display:flex; gap:8px; padding:10px}
+    .input, .select{flex:1; background:rgba(0,0,0,.4); color:var(--text); border:1px solid rgba(0,255,255,.24); border-radius:12px; padding:8px 10px; font-weight:600}
+    table{width:100%; border-collapse:collapse; font-feature-settings:"tnum" 1;}
+    th, td{border-bottom:1px solid rgba(0,255,255,.12); padding:10px 8px; text-align:left}
+    th{position:sticky; top:64px; background:rgba(0,10,10,.7); backdrop-filter: blur(6px);}
+    .tag{padding:2px 6px; border-radius:10px; border:1px solid rgba(0,255,255,.25); font-size:12px}
+
+    /* Heads-up blips */
+    .blip{position:absolute; width:6px; height:6px; border-radius:50%; background:var(--hud); box-shadow:0 0 16px var(--hud); opacity:.65}
+
+    /* Modal */
+    .modal{position:fixed; inset:0; display:none; align-items:center; justify-content:center; backdrop-filter: blur(8px); background:rgba(0,0,0,.45); z-index:100}
+    .modal.on{display:flex}
+    .modal-card{width:min(860px, 92vw); background:rgba(0,8,8,.9); border:1px solid rgba(0,255,255,.25); border-radius:18px; overflow:hidden; display:grid; grid-template-columns:1.1fr 1fr}
+    .modal-header{grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid rgba(0,255,255,.18)}
+    .modal-body{display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:14px}
+    .dial{width:180px; aspect-ratio:1; border-radius:50%; position:relative; display:grid; place-items:center; margin:auto; background:radial-gradient(circle at 50% 50%, rgba(0,255,255,.08), transparent 60%)}
+    .dial .ring{position:absolute; inset:6px; border-radius:50%; border:2px dashed var(--hud); animation:spin 12s linear infinite}
+    .gauge{height:16px; border-radius:20px; border:1px solid rgba(0,255,255,.25); background:linear-gradient(90deg, var(--glass), transparent)}
+    .gauge>i{display:block; height:100%; border-radius:20px; background:conic-gradient(from 180deg, var(--hud) 0 60%, var(--hud-2) 60% 85%, var(--danger) 85% 100%);
+      filter:drop-shadow(0 0 10px rgba(0,255,255,.5))}
+    .modal-footer{grid-column:1/-1; display:flex; justify-content:flex-end; gap:10px; padding:10px 14px; border-top:1px solid rgba(0,255,255,.18)}
+
+    .kbd{font-family:monospace; font-weight:700; background:rgba(255,255,255,.05); padding:0 6px; border:1px solid rgba(255,255,255,.2); border-radius:6px}
+
+    /* Responsive */
+    @media (max-width:1200px){
+      main{grid-template-columns:1fr; grid-auto-rows: minmax(0, auto); overflow:auto}
+      th{top:0}
+      .modal-card{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="grid" aria-hidden="true"></div>
+  <header>
+    <div class="logo"><div class="arc"></div><div>STARK INDUSTRIES — LAB HUD</div></div>
+    <div class="actions">
+      <button class="btn" id="spawnHolo">+ Screen</button>
+      <button class="btn" id="randomize">Randomize Power</button>
+      <button class="btn" id="toggleBlips">HUD Blips</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- LEFT: Suit Capsules -->
+    <section class="panel suit-bay">
+      <h3>SUIT BAY</h3>
+      <div class="capsules" id="capsules"></div>
+    </section>
+
+    <!-- CENTER: Holographic floating screens -->
+    <section class="panel holo-stage" id="stage">
+      <h3>HOLOGRAM CONSOLE</h3>
+      <!-- Samples will be injected by JS -->
+    </section>
+
+    <!-- RIGHT: Live table -->
+    <section class="panel right">
+      <h3>SUIT DIRECTORY</h3>
+      <div class="filters">
+        <input class="input" id="search" placeholder="Search suits (e.g., Mk 42, Hulkbuster)" />
+        <select class="select" id="statusFilter">
+          <option value="">All Status</option>
+          <option>STANDBY</option>
+          <option>ACTIVE</option>
+          <option>MAINTENANCE</option>
+          <option>LOCKED</option>
+        </select>
+      </div>
+      <div style="overflow:auto">
+        <table id="suitTable">
+          <thead>
+            <tr>
+              <th>Suit</th>
+              <th>Codename</th>
+              <th>Status</th>
+              <th>Power</th>
+              <th>Arc Reactor</th>
+              <th>Location</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: Suit details -->
+  <div class="modal" id="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <strong id="mTitle">SUIT</strong>
+        <button class="btn" id="closeModal">Close <span class="kbd">Esc</span></button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <div class="dial">
+            <div class="ring"></div>
+            <svg id="mSvg" viewBox="0 0 200 200" width="200" height="200">
+              <defs>
+                <linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#00f5ff"/>
+                  <stop offset="100%" stop-color="#7cff01"/>
+                </linearGradient>
+              </defs>
+              <g fill="none" stroke="url(#grad)" stroke-width="2">
+                <path id="mPath" d="M60 30 L140 30 L170 70 L150 150 L50 150 L30 70 Z" opacity=".85">
+                  <animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite"/>
+                </path>
+                <circle cx="100" cy="100" r="18" stroke-width="3"/>
+                <circle cx="100" cy="100" r="6" fill="#00f5ff">
+                  <animate attributeName="r" values="5;7;5" dur="1.8s" repeatCount="indefinite"/>
+                </circle>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div>
+          <div style="margin:8px 0 6px; font-weight:800; letter-spacing:1px">SYSTEM READOUTS</div>
+          <div>Power Levels</div>
+          <div class="gauge"><i id="gPower" style="width:70%"></i></div>
+          <div style="margin-top:10px">Shielding</div>
+          <div class="gauge"><i id="gShield" style="width:40%"></i></div>
+          <div style="margin-top:10px">Flight Integrity</div>
+          <div class="gauge"><i id="gFlight" style="width:80%"></i></div>
+          <div style="margin-top:12px">Status: <span id="mStatus" class="tag">-</span></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="bootBtn">Boot</button>
+        <button class="btn" id="deployBtn">Deploy</button>
+        <button class="btn" id="lockBtn">Lockdown</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- Data ----------------------------------------------------------
+    const SUITS = [
+      { id: 1, name: 'Mark I', code: 'MK1', codename: 'Cave Forge', loc:'Malibu Vault', status:'MAINTENANCE', power: 22 },
+      { id: 2, name: 'Mark II', code: 'MK2', codename: 'Silver Centurion (proto)', loc:'Hangar A', status:'STANDBY', power: 67 },
+      { id: 3, name: 'Mark III', code: 'MK3', codename: 'Hotrod Red', loc:'Hangar A', status:'ACTIVE', power: 89 },
+      { id: 4, name: 'Mark IV', code: 'MK4', codename: 'Refined Red', loc:'Platform 2', status:'STANDBY', power: 74 },
+      { id: 5, name: 'Mark V', code: 'MK5', codename: 'Suitcase', loc:'Briefcase', status:'LOCKED', power: 48 },
+      { id: 6, name: 'Mark VI', code: 'MK6', codename: 'Triangular Arc', loc:'Platform 1', status:'ACTIVE', power: 92 },
+      { id: 7, name: 'Mark VII', code: 'MK7', codename: 'Rapid Deploy', loc:'Auto-Dock', status:'STANDBY', power: 83 },
+      { id: 8, name: 'Mark XLII', code: 'MK42', codename: 'Prehensile', loc:'Remote Bay', status:'MAINTENANCE', power: 35 },
+      { id: 9, name: 'Hulkbuster', code: 'MK44', codename: 'Veronica', loc:'Orbital Pod', status:'STANDBY', power: 64 },
+      { id: 10, name: 'Mark L', code: 'MK50', codename: 'Bleeding Edge', loc:'Nanoforge', status:'ACTIVE', power: 96 },
+      { id: 11, name: 'Rescue Armor', code: 'RSQ', codename: 'Rescue', loc:'Secure Bay', status:'STANDBY', power: 71 },
+      { id: 12, name: 'Stealth Armor', code: 'STL', codename: 'Shadow', loc:'Black Vault', status:'LOCKED', power: 52 },
+      { id: 13, name: 'Space Armor', code: 'SPC', codename: 'Sub-Orbital', loc:'Low Earth Orbit', status:'ACTIVE', power: 88 },
+      { id: 14, name: 'Hydro Armor', code: 'HYD', codename: 'Poseidon', loc:'Sub Dock', status:'STANDBY', power: 62 },
+      { id: 15, name: 'Thorbuster', code: 'THB', codename: 'Odinpower', loc:'Deep Vault', status:'LOCKED', power: 40 },
+      { id: 16, name: 'Godkiller (Lite)', code: 'GKL', codename: 'Colossus', loc:'Asteroid Hold', status:'MAINTENANCE', power: 15 },
+      { id: 17, name: 'Mark LXXXV', code: 'MK85', codename: 'Nano Prime', loc:'Nanoforge', status:'ACTIVE', power: 98 },
+      { id: 18, name: 'Mark XLVI', code: 'MK46', codename: 'Civil Protocol', loc:'Platform 3', status:'STANDBY', power: 77 },
+      { id: 19, name: 'Stealth Mk II', code: 'STL2', codename: 'Nightfall', loc:'Black Vault', status:'STANDBY', power: 58 },
+      { id: 20, name: 'Deep-Space Mk II', code: 'SPC2', codename: 'Astral', loc:'LEO', status:'ACTIVE', power: 86 },
+    ];
+
+    // --- Helpers -------------------------------------------------------
+    const $ = s => document.querySelector(s);
+    const $$ = s => Array.from(document.querySelectorAll(s));
+    const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
+
+    function statusColor(s){
+      return {
+        'ACTIVE':'var(--ok)',
+        'STANDBY':'var(--hud)',
+        'MAINTENANCE':'var(--warn)',
+        'LOCKED':'var(--danger)'
+      }[s]||'var(--hud)'
+    }
+
+    function makeSilhouette(id){
+      // Simple geometric suit outline – no copyrighted imagery
+      return `
+        <svg viewBox="0 0 200 220" preserveAspectRatio="xMidYMax meet">
+          <g fill="none" stroke="${id%2? 'var(--hud)':'var(--hud-3)'}" stroke-opacity=".9" stroke-width="2">
+            <path d="M70 20 L130 20 L160 70 L150 170 L50 170 L40 70 Z" />
+            <circle cx="100" cy="95" r="14" />
+            <path d="M80 120 L120 120 M70 140 L130 140" />
+          </g>
+          <g stroke="var(--hud-2)" stroke-opacity=".7">
+            <circle cx="100" cy="95" r="5">
+              <animate attributeName="r" values="5;8;5" dur="2s" repeatCount="indefinite"/>
+            </circle>
+          </g>
+        </svg>`;
+    }
+
+    // --- Render Capsules ----------------------------------------------
+    const capBox = $('#capsules');
+    function renderCapsules(){
+      capBox.innerHTML = SUITS.map(s=>`
+        <div class="capsule" data-id="${s.id}">
+          <div class="name">${s.name}</div>
+          <div class="status"><span class="led" style="color:${statusColor(s.status)}"></span>${s.status}</div>
+          <div class="suit-silhouette">${makeSilhouette(s.id)}</div>
+        </div>
+      `).join('');
+      $$('#capsules .capsule').forEach(el=>{
+        el.addEventListener('click', ()=> openModal(+el.dataset.id));
+      })
+    }
+
+    // --- Render Table --------------------------------------------------
+    const tbody = document.querySelector('#suitTable tbody');
+    function renderTable(){
+      const q = $('#search').value.toLowerCase();
+      const st = $('#statusFilter').value;
+      const items = SUITS.filter(s=>
+        (!st || s.status===st) &&
+        (s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.codename.toLowerCase().includes(q))
+      );
+      tbody.innerHTML = items.map(s=>`
+        <tr>
+          <td>${s.name}</td>
+          <td>${s.codename} <small style="opacity:.7">(${s.code})</small></td>
+          <td><span class="led" style="color:${statusColor(s.status)}"></span>${s.status}</td>
+          <td>${s.power}%</td>
+          <td><span class="tag">${s.power>80?'STABLE':'VARIABLE'}</span></td>
+          <td>${s.loc}</td>
+          <td>
+            <button class="btn" data-act="boot" data-id="${s.id}">Boot</button>
+            <button class="btn" data-act="deploy" data-id="${s.id}">Deploy</button>
+            <button class="btn" data-act="lock" data-id="${s.id}">Lock</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // Table actions
+    tbody.addEventListener('click', (e)=>{
+      const b = e.target.closest('button'); if(!b) return;
+      const id = +b.dataset.id; const suit = SUITS.find(x=>x.id===id);
+      if(!suit) return;
+      if(b.dataset.act==='boot') suit.status='STANDBY';
+      if(b.dataset.act==='deploy') suit.status='ACTIVE';
+      if(b.dataset.act==='lock') suit.status='LOCKED';
+      renderCapsules(); renderTable();
+      toast(`${suit.name}: ${suit.status}`)
+    });
+
+    $('#search').addEventListener('input', renderTable);
+    $('#statusFilter').addEventListener('change', renderTable);
+
+    // --- Hologram Screens ---------------------------------------------
+    const stage = $('#stage');
+
+    function spawnHologram(opts={}){
+      const x = opts.x ?? Math.random()*(stage.clientWidth-340)+10;
+      const y = opts.y ?? Math.random()*(stage.clientHeight-220)+40;
+      const el = document.createElement('div');
+      el.className='floating';
+      el.style.left= x + 'px';
+      el.style.top = y + 'px';
+      el.innerHTML = `
+        <header><h4>SCREEN ${document.querySelectorAll('.floating').length+1}</h4></header>
+        <div class="scan"></div>
+        <div class="term" aria-live="polite"></div>
+        <canvas class="chart" width="300" height="110"></canvas>
+      `;
+      stage.appendChild(el);
+      makeDraggable(el);
+      startTerminal(el.querySelector('.term'));
+      startChart(el.querySelector('canvas'));
+    }
+
+    function makeDraggable(el){
+      let dx,dy, dragging=false;
+      const down = (ev)=>{dragging=true; const r = el.getBoundingClientRect(); dx=(ev.clientX||ev.touches?.[0].clientX)-r.left; dy=(ev.clientY||ev.touches?.[0].clientY)-r.top; el.style.cursor='grabbing'}
+      const move = (ev)=>{if(!dragging) return; const x=(ev.clientX||ev.touches?.[0].clientX)-dx; const y=(ev.clientY||ev.touches?.[0].clientY)-dy; el.style.left=clamp(x,0,stage.clientWidth- el.clientWidth)+'px'; el.style.top=clamp(y,0,stage.clientHeight- el.clientHeight)+'px'}
+      const up = ()=>{dragging=false; el.style.cursor='grab'}
+      el.addEventListener('mousedown',down); el.addEventListener('touchstart',down);
+      window.addEventListener('mousemove',move); window.addEventListener('touchmove',move);
+      window.addEventListener('mouseup',up); window.addEventListener('touchend',up);
+    }
+
+    function startTerminal(el){
+      const lines = [
+        '[JARVIS] Initializing holographic matrix...',
+        '[FRIDAY] Rerouting power from sub-arc channels.',
+        '[LAB] Diagnostics: flight stabilizers nominal.',
+        '[SECURITY] Perimeter shields at 82%.',
+        '[FAB] Nanoforge temp stable. Alloy flow normal.',
+        '[SATLINK] Uplink ping: 42ms (LEO relay).',
+        '[AI] Predictive targeting model refreshed.',
+      ];
+      let i=0; function tick(){
+        const t = lines[i%lines.length] + ' \n';
+        type(el, t, 6);
+        i++; setTimeout(tick, 1000 + Math.random()*1200);
+      }
+      tick();
+    }
+
+    function type(el, text, speed=8){
+      let i=0; const id=setInterval(()=>{ el.textContent += text[i++]; el.scrollTop = el.scrollHeight; if(i>=text.length) clearInterval(id); }, speed);
+    }
+
+    function startChart(canvas){
+      const ctx = canvas.getContext('2d');
+      let t=0; function draw(){
+        const {width:w, height:h} = canvas; ctx.clearRect(0,0,w,h);
+        // grid
+        ctx.globalAlpha=0.25; ctx.lineWidth=1; ctx.beginPath();
+        for(let x=0;x<w;x+=30){ctx.moveTo(x,0); ctx.lineTo(x,h)}
+        for(let y=0;y<h;y+=20){ctx.moveTo(0,y); ctx.lineTo(w,y)}
+        ctx.strokeStyle='#00f5ff'; ctx.stroke(); ctx.globalAlpha=1;
+        // waveform
+        ctx.beginPath();
+        for(let x=0;x<w;x++){
+          const y = h/2 + Math.sin((x+t)/18)*18 + Math.sin((x+t)/7)*6;
+          if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+        }
+        ctx.lineWidth=2; ctx.strokeStyle='#7cff01'; ctx.stroke();
+        // blips
+        for(let i=0;i<4;i++){
+          const bx = (t*2 + i*70)%w; const by = h/2 + Math.sin((bx+t)/18)*18;
+          ctx.beginPath(); ctx.arc(bx,by,3,0,Math.PI*2); ctx.fillStyle='#ff2bd1'; ctx.fill();
+        }
+        t+=1.4; requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    // Spawn initial holograms
+    spawnHologram({x:40,y:40});
+    spawnHologram({x:430,y:100});
+
+    // HUD blips (decorative)
+    let blipsOn=false; const blips=[];
+    function toggleBlips(){
+      blipsOn=!blipsOn;
+      if(blipsOn){
+        for(let i=0;i<50;i++){
+          const b=document.createElement('div'); b.className='blip';
+          b.style.left = Math.random()*window.innerWidth + 'px';
+          b.style.top  = (64 + Math.random()*(window.innerHeight-64)) + 'px';
+          stage.appendChild(b); blips.push(b);
+        }
+      } else {
+        blips.forEach(b=>b.remove()); blips.length=0;
+      }
+    }
+
+    // --- Modal ---------------------------------------------------------
+    const modal = $('#modal');
+    const mTitle=$('#mTitle'); const mStatus=$('#mStatus');
+    const gPower=$('#gPower'), gShield=$('#gShield'), gFlight=$('#gFlight');
+
+    function openModal(id){
+      const s = SUITS.find(x=>x.id===id); if(!s) return;
+      mTitle.textContent = `${s.name} — ${s.codename}`;
+      mStatus.textContent = s.status; mStatus.style.borderColor = statusColor(s.status);
+      gPower.style.width = s.power+'%'; gShield.style.width = Math.max(20, Math.min(95, Math.round(s.power*0.6 + (Math.random()*15-7))))+'%';
+      gFlight.style.width = Math.max(30, Math.min(99, Math.round(s.power*0.8 + (Math.random()*12-6))))+'%';
+      $('#mSvg').style.filter = `drop-shadow(0 0 12px ${statusColor(s.status)})`;
+      modal.classList.add('on');
+      modal.dataset.id = id;
+    }
+    function closeModal(){ modal.classList.remove('on') }
+    $('#closeModal').onclick=closeModal; window.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal() })
+
+    $('#bootBtn').onclick=()=>{ const s=SUITS.find(x=>x.id==modal.dataset.id); s.status='STANDBY'; renderCapsules(); renderTable(); openModal(s.id) }
+    $('#deployBtn').onclick=()=>{ const s=SUITS.find(x=>x.id==modal.dataset.id); s.status='ACTIVE'; renderCapsules(); renderTable(); openModal(s.id) }
+    $('#lockBtn').onclick=()=>{ const s=SUITS.find(x=>x.id==modal.dataset.id); s.status='LOCKED'; renderCapsules(); renderTable(); openModal(s.id) }
+
+    // --- Toast ---------------------------------------------------------
+    function toast(msg){
+      const t=document.createElement('div'); t.textContent=msg; t.style.cssText=`
+        position:fixed; left:50%; top:86px; transform:translateX(-50%);
+        background:rgba(0,0,0,.6); border:1px solid rgba(0,255,255,.25); color:var(--text);
+        padding:8px 14px; border-radius:12px; z-index:200; box-shadow:0 10px 30px rgba(0,0,0,.3);
+      `; document.body.appendChild(t); setTimeout(()=>t.remove(), 1200);
+    }
+
+    // --- Randomize Power ----------------------------------------------
+    function randomize(){ SUITS.forEach(s=> s.power = Math.floor(30 + Math.random()*70)); renderCapsules(); renderTable(); toast('Power levels refreshed') }
+
+    // --- Buttons -------------------------------------------------------
+    $('#spawnHolo').onclick=()=>spawnHologram();
+    $('#randomize').onclick=randomize;
+    $('#toggleBlips').onclick=toggleBlips;
+
+    // Initial paint
+    renderCapsules();
+    renderTable();
+
+    // Parallax based on mouse
+    document.addEventListener('mousemove', (e)=>{
+      const cx=window.innerWidth/2, cy=window.innerHeight/2; const dx=(e.clientX-cx)/cx, dy=(e.clientY-cy)/cy;
+      stage.style.transform = `perspective(1400px) rotateX(${dy*3}deg) rotateY(${-dx*3}deg)`;
+    });
+
+    // Resize guard for stage children
+    window.addEventListener('resize', ()=>{
+      $$('.floating').forEach(el=>{
+        el.style.left = clamp(parseFloat(el.style.left)||0, 0, stage.clientWidth-el.clientWidth)+'px';
+        el.style.top  = clamp(parseFloat(el.style.top)||0,  0, stage.clientHeight-el.clientHeight)+'px';
+      })
+    })
+  </script>
+</body>
+</html>
